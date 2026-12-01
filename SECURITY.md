@@ -393,9 +393,11 @@ advisories, both affecting `< 5.12.1`, so the `5.11.3` that Nest pins is vulnera
   the coerced value and then hands the handler the original, unvalidated one.
 
 **Neither is reachable in this kit as configured, stated precisely because "we use Fastify" is not
-the same as "we are exposed".** `trustProxy` is parsed as `.pipe(z.boolean())` in
-`packages/config/src/index.ts`, so even `TRUST_PROXY=1` becomes boolean `true` and the hop-count
-code path cannot be configured from here at all. And no route declares a Fastify schema: validation
+the same as "we are exposed".** The hop-count form cannot be configured from here: `TRUST_PROXY` is a
+list of addresses and CIDR blocks, and a bare number is refused at boot. (This paragraph used to cite
+the boolean parse as the protection. The boolean was its own exposure: `true` trusted every hop, so
+behind an appending proxy the client's forged leftmost entry became `request.ip`. It was replaced with
+the address list; see the changelog.) And no route declares a Fastify schema: validation
 is class-validator DTOs through Nest's pipe, so there is no root-level primitive body to coerce.
 Taken anyway, because a downstream consumer who sets a numeric `trustProxy` or adds a Fastify route
 schema would be exposed, and because being one minor ahead of Nest's pin is a cost this entry

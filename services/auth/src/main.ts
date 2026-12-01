@@ -7,6 +7,7 @@ import { AppModule } from "./app.module";
 import { registerDefaultResponseHeaders } from "./common/default-response-headers";
 import { validationExceptionFactory } from "./common/validation-exception.factory";
 import { setupOpenApi } from "./docs/openapi";
+import { fastifyTrustProxy } from "./ratelimit/trust-proxy";
 
 async function bootstrap(): Promise<void> {
   // Local development convenience; a no-op when NODE_ENV=production, where config is
@@ -61,10 +62,11 @@ async function bootstrap(): Promise<void> {
        * client supplied and can say anything, so a naive `split(",")[0]` hands every caller a fresh
        * bucket per request. Fastify walks the list from the right against its trusted set.
        *
-       * When this is false, `request.ip` is the socket address. See `trustProxy` in
-       * @compliance-kit/config for why that has no safe default and which way each mistake fails.
+       * Trust is by ADDRESS: the configured list of proxies, never `true`, which trusts every entry
+       * in the header and so lands on the one the client wrote. An empty list passes `false`, and
+       * `request.ip` is the socket address. See `trustProxy` in @compliance-kit/config.
        */
-      trustProxy: config.trustProxy,
+      trustProxy: fastifyTrustProxy(config.trustProxy),
     }),
   );
 

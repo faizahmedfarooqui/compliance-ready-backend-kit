@@ -88,24 +88,44 @@ evaluating its own view of the window.
 
 ## `TRUST_PROXY`: the one setting with no safe default
 
-This single boolean decides whether rate limiting works at all, and **both values are wrong in some
-deployment.**
+This setting decides whether rate limiting works at all. It is a **list of the proxies allowed to tell the
+service the client's address**: IP addresses, CIDR blocks, or the names `loopback`, `linklocal` and
+`uniquelocal`, comma separated.
+
+```bash
+TRUST_PROXY=10.0.0.0/8        # the subnet your load balancers live in
+TRUST_PROXY=uniquelocal       # every private range: 10/8, 172.16/12, 192.168/16, fc00::/7
+```
+
+`X-Forwarded-For` is a list built up hop by hop, and its **leftmost entry is whatever the client wrote**. A
+proxy that appends (AWS ALB does by default) adds the real address on the right and passes the rest
+through. Fastify walks the list from the right, skips every address you trust, and the first one you do
+not trust is the client. So the right answer depends on naming your proxies, not on a yes or no.
 
 | Setting | Deployment | Result |
 | --- | --- | --- |
-| `false` | behind a load balancer | every request appears to come from the balancer, so all traffic shares one bucket and the first busy client rate-limits everybody |
-| `true` | no trusted proxy in front | a caller sends `X-Forwarded-For: anything` and gets a fresh bucket per request, defeating the control entirely |
+| empty (default) | behind a load balancer | every request appears to come from the balancer, so all traffic shares one bucket and the first busy client rate-limits everybody |
+| your proxies' range | behind those proxies | the real client address, even when the client forges the header |
+| your proxies' range | a client connects directly | the socket address; a client that is not a trusted proxy is never asked |
 
-The default is `false` because that failure is **loud**: everyone gets 429s and you notice within minutes.
-The other failure is **silent**: the limiter reports healthy and enforces nothing. Turn it on when, and
-only when, something you control is appending the header.
+The default trusts nothing because that failure is **loud**: everyone gets 429s and you notice within
+minutes.
 
-The setting is handed to Fastify rather than parsed in the guard, deliberately. `X-Forwarded-For` is a
-**list**, and picking the right element is the part everyone gets wrong: the leftmost entry is the one the
-client supplied and can say anything, so a naive `split(",")[0]` hands every caller a fresh bucket.
-Fastify walks the list from the right against its trusted set.
+**This used to be a boolean, and `true` was wrong in more deployments than this page said.** It trusts
+every address in the header, so the walk from the right ends at the leftmost entry, the client's own. That
+is spoofable with no proxy in front, and **equally spoofable behind a proxy that appends**, which is the
+deployment it was meant for. Any caller could pick its own bucket, defeating the request limits and the
+login throttle's address counter; the account counter never depended on the address. `true`, `1` and other
+hop counts are now refused at boot with that explanation, rather than quietly reinterpreted. Hop counts are
+refused because one cannot tell a proxy from a client connecting directly, and Fastify 5.12.7 disables
+that form for the same reason. `false` is still accepted and still means trust nothing.
 
-Both directions have smoke tests.
+The setting is handed to Fastify rather than parsed in the guard, deliberately: picking the right element
+of the list is the part everyone gets wrong, and a naive `split(",")[0]` hands every caller a fresh bucket.
+
+`services/auth/src/ratelimit/trust-proxy.spec.ts` proves each row above through real Fastify, with a forged
+header behind an appending balancer, and starts by showing that the old `true` returns the forged address,
+so the passing cases are evidence rather than a harness that never sees a spoof.
 
 ### IPv6 clients are counted by /64
 

@@ -218,6 +218,9 @@ const EVIDENCE = {
     },
     { suite: "unit", match: "services/auth/src/ratelimit/rate-limit.store.spec.ts" },
     { suite: "unit", match: "services/auth/src/auth/login-throttle.service.spec.ts" },
+    // What the limiter keys on. A forged X-Forwarded-For behind an appending balancer must not choose
+    // the bucket, and the spec first shows the old `trustProxy: true` returning the forged address.
+    { suite: "unit", match: "services/auth/src/ratelimit/trust-proxy.spec.ts" },
     { suite: "unit", match: "says nothing about which counter tripped" },
     // The auth tier fails closed while Redis is unreachable. Both counters, because either one
     // coming back unreadable is enough to refuse, and a check on only one would pass half of this.

@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { isIP } from "node:net";
 import path from "node:path";
 import { config as readDotenvFile } from "dotenv";
 import { z } from "zod";
@@ -13,6 +14,70 @@ import { z } from "zod";
  * them in process.env at runtime. `loadConfig` is the single validated entry point;
  * swap the source, not the shape. See COMPLIANCE.md (secrets management).
  */
+/**
+ * The named ranges Fastify's proxy-addr understands, so a deployment can write `uniquelocal` instead
+ * of spelling out 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 and fc00::/7.
+ */
+const TRUSTED_PROXY_NAMES = new Set(["loopback", "linklocal", "uniquelocal"]);
+
+/** An IP address, a CIDR block of one, or a proxy-addr range name. */
+function isTrustedProxyEntry(entry: string): boolean {
+  if (TRUSTED_PROXY_NAMES.has(entry)) return true;
+  const parts = entry.split("/");
+  if (parts.length > 2) return false;
+  const [address, prefix] = parts;
+  const family = isIP(address);
+  if (family === 0) return false;
+  if (prefix === undefined) return true;
+  return /^\d{1,3}$/.test(prefix) && Number(prefix) <= (family === 4 ? 32 : 128);
+}
+
+/**
+ * Why a TRUST_PROXY value is refused, or undefined when it is acceptable. Kept apart from the parse so
+ * the refusal can say what the value USED to mean, which is the part an operator upgrading needs.
+ */
+function trustProxyProblem(value: string | undefined): string | undefined {
+  const v = value?.trim() ?? "";
+  if (v === "" || v === "false" || v === "0") return undefined;
+  if (v === "true" || v === "1") {
+    return (
+      "TRUST_PROXY no longer accepts true. It made Fastify trust EVERY address in X-Forwarded-For, so " +
+      "behind a proxy that appends to the header (AWS ALB does by default) request.ip was the leftmost " +
+      "entry, which the client writes, and any caller could pick its own rate-limit bucket. Set it to " +
+      "the addresses or CIDR blocks of your proxies, e.g. TRUST_PROXY=10.0.0.0/8, or uniquelocal for " +
+      "all private ranges."
+    );
+  }
+  if (/^\d+$/.test(v)) {
+    return (
+      "TRUST_PROXY does not accept a hop count. A hop count cannot tell a proxy from a client that " +
+      "connects directly and forges the header, and Fastify 5.12.7 disables that form. List the " +
+      "addresses or CIDR blocks of your proxies instead."
+    );
+  }
+  const bad = v
+    .split(",")
+    .map((e) => e.trim())
+    .filter((e) => e !== "" && !isTrustedProxyEntry(e));
+  if (bad.length > 0) {
+    return (
+      `TRUST_PROXY has entries that are not an IP address, a CIDR block, or one of loopback, ` +
+      `linklocal, uniquelocal: ${bad.join(", ")}`
+    );
+  }
+  return undefined;
+}
+
+/** The trusted proxy list. Empty means trust nothing, so request.ip is the socket address. */
+function parseTrustProxy(value: string | undefined): string[] {
+  const v = value?.trim() ?? "";
+  if (v === "" || v === "false" || v === "0") return [];
+  return v
+    .split(",")
+    .map((e) => e.trim())
+    .filter((e) => e !== "");
+}
+
 /** Base64url with no padding: exactly 43 characters encodes exactly 32 bytes. */
 const BASE64URL_32_BYTES = /^[A-Za-z0-9_-]{43}$/;
 
@@ -192,25 +257,29 @@ const schema = z.object({
   // ---------------------------------------------------------------------------
 
   /**
-   * Whether to believe `X-Forwarded-For`.
+   * Which proxies may tell us the client address through `X-Forwarded-For`: a comma-separated list
+   * of IP addresses, CIDR blocks, or the names loopback, linklocal and uniquelocal. Empty (or false)
+   * trusts nothing, and `request.ip` is the socket address.
    *
-   * This single boolean decides whether rate limiting works at all, and BOTH settings are wrong in
-   * some deployment, so it has to be a deliberate choice rather than a default anyone can ignore.
+   * This decides whether rate limiting works at all. Trust nothing behind a load balancer and every
+   * request appears to come from the balancer, so all traffic shares one bucket and the first busy
+   * client rate-limits everybody. That failure is loud, which is why it is the default.
    *
-   * Left false behind a load balancer, every request appears to come from the balancer's address, so
-   * all of your traffic shares one bucket and the first busy client rate-limits everybody. Set true
-   * without a trusted proxy in front, and a caller simply sends `X-Forwarded-For: <anything>` to get
-   * a fresh bucket per request, which defeats the control silently.
-   *
-   * The default is false because that failure is loud (everyone gets 429s, you notice within
-   * minutes) whereas the other is silent (the limiter reports healthy and enforces nothing). Turn it
-   * on when, and only when, something you control is appending the header.
+   * It used to be a boolean, and `true` was the silent failure, in more deployments than the docs
+   * said. True trusts EVERY address in the header, so Fastify walks it from the right all the way to
+   * the leftmost entry, which is whatever the client wrote. Behind a proxy that appends to the header,
+   * AWS ALB's default, that is exactly as spoofable as having no proxy at all. Trust is a property of
+   * an address, so the setting is now a list of addresses, and `true` and hop counts are refused at
+   * boot with an explanation rather than quietly reinterpreted.
    */
   trustProxy: z
     .string()
     .optional()
-    .transform((v) => v === "true" || v === "1")
-    .pipe(z.boolean()),
+    .superRefine((value, ctx) => {
+      const problem = trustProxyProblem(value);
+      if (problem) ctx.addIssue({ code: "custom", message: problem });
+    })
+    .transform(parseTrustProxy),
 
   /** Requests allowed per client per window, for routes with no explicit limit of their own. */
   rateLimitDefaultLimit: z.coerce.number().int().positive().default(100),

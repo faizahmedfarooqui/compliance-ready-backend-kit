@@ -102,22 +102,21 @@ kills live tokens at rotation; absent means the overlap never ends.
 
 | Variable | Default | Notes |
 | --- | --- | --- |
-| `TRUST_PROXY` | `false` | Whether to believe `X-Forwarded-For`. **No safe default.** See below |
+| `TRUST_PROXY` | empty | The proxies allowed to set the client address: IPs, CIDR blocks, or `loopback`, `linklocal`, `uniquelocal`. **No safe default.** See below |
 | `RATE_LIMIT_DEFAULT_LIMIT` | `100` | Requests per client per window on routes with no explicit limit |
 | `RATE_LIMIT_DEFAULT_WINDOW_MS` | `60000` | |
 | `LOGIN_THROTTLE_LIMIT` | `10` | Failed logins per account and per source address before both are throttled |
 | `LOGIN_THROTTLE_WINDOW_MS` | `900000` | 15 minutes |
 | `RATE_LIMIT_FAIL_OPEN` | `true` | Request tiers: serve (true) or reject (false) when Redis is unreachable. The login throttle always fails closed |
 
-**`TRUST_PROXY` is the one setting where both values are wrong in some deployment**, so it has to be a
-deliberate choice. Left `false` behind a load balancer, every request appears to come from the
-balancer and all your traffic shares one bucket, so the first busy client rate-limits everybody. Set
-`true` without a trusted proxy in front, and a caller sends `X-Forwarded-For: anything` to get a fresh
-bucket per request, defeating the control silently.
+**`TRUST_PROXY` has no safe default**, so it has to be a deliberate choice. Left empty behind a load
+balancer, every request appears to come from the balancer and all your traffic shares one bucket, so
+the first busy client rate-limits everybody. That failure is *loud*, which is why it is the default.
 
-The default is `false` because that failure is *loud*: everyone gets 429s and you notice in minutes.
-The other failure is silent, and the limiter reports healthy while enforcing nothing. Turn it on when,
-and only when, something you control is appending the header.
+Behind a balancer, set it to the balancer's addresses, usually its subnet (`10.0.0.0/8`) or
+`uniquelocal`. Trust is by address: `true` and hop counts are refused at boot, because trusting every
+hop makes the client's own forged `X-Forwarded-For` entry the address the limiter counts, even behind a
+proxy that appends the real one. `false` still means trust nothing.
 
 Full discussion in [rate limiting](rate-limiting.md).
 

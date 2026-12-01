@@ -173,6 +173,44 @@ describe("loadConfig", () => {
    * default": Fastify assigns them to the Node server unconditionally, so 0 disables the timeout
    * outright. That is the hole these values close, and a silent revert to 0 would reopen it.
    */
+  describe("TRUST_PROXY", () => {
+    it("is an empty list, trusting nothing, when unset", () => {
+      expect(loadConfig(validEnv()).trustProxy).toEqual([]);
+    });
+
+    it("keeps accepting false, so an existing .env does not stop the service booting", () => {
+      expect(loadConfig(validEnv({ TRUST_PROXY: "false" })).trustProxy).toEqual([]);
+    });
+
+    it("parses a comma-separated list of addresses, CIDR blocks and range names", () => {
+      expect(
+        loadConfig(validEnv({ TRUST_PROXY: " 10.0.0.0/8, 192.168.1.10 ,fc00::/7,uniquelocal" }))
+          .trustProxy,
+      ).toEqual(["10.0.0.0/8", "192.168.1.10", "fc00::/7", "uniquelocal"]);
+    });
+
+    // The value that used to mean "trust every hop". Refused rather than reinterpreted, so a
+    // deployment that relied on it fails at boot with the reason instead of quietly changing meaning.
+    it.each(["true", "1"])("refuses %s, and says why", (value) => {
+      expect(() => loadConfig(validEnv({ TRUST_PROXY: value }))).toThrow(
+        /no longer accepts true.*leftmost/s,
+      );
+    });
+
+    it("refuses a hop count, which cannot tell a proxy from a client connecting directly", () => {
+      expect(() => loadConfig(validEnv({ TRUST_PROXY: "2" }))).toThrow(/hop count/);
+    });
+
+    it.each(["10.0.0.0/33", "fc00::/129", "10.0.0/8", "proxy.internal", "10.0.0.0/8/1"])(
+      "refuses %s, naming it",
+      (value) => {
+        expect(() => loadConfig(validEnv({ TRUST_PROXY: `10.0.0.0/8, ${value}` }))).toThrow(
+          new RegExp(value.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")),
+        );
+      },
+    );
+  });
+
   describe("HTTP limits", () => {
     it("bounds the time a client gets to send a whole request", () => {
       expect(loadConfig(validEnv()).requestTimeoutMs).toBe(30_000);
