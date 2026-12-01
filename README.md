@@ -289,10 +289,11 @@ never nearer a limit.
 Two settings deserve a decision rather than a default:
 
 - **`TRUST_PROXY`** decides what `request.ip` means, and therefore whether rate limiting works at all.
-  Left `false` behind a load balancer, every request appears to come from the balancer and all traffic
-  shares one bucket, so the first busy client throttles everyone. Set `true` without a trusted proxy in
-  front, and any caller sends `X-Forwarded-For` to get a fresh bucket per request. It defaults to
-  `false` because that failure is loud and the other is silent.
+  It lists the proxies allowed to report the client address, by IP, CIDR block, or `uniquelocal`. Left
+  empty behind a load balancer, every request appears to come from the balancer and all traffic shares
+  one bucket, so the first busy client throttles everyone; that failure is loud, so it is the default.
+  `true` is refused: trusting every hop makes the client's own forged `X-Forwarded-For` entry win, even
+  behind a balancer that appends the real one.
 - **`RATE_LIMIT_FAIL_OPEN`** decides what the request-tier limits do when Redis is unreachable. Open by
   default, because closed turns a Redis blip into a total API outage, which is a bigger incident than
   the one being prevented. Every occurrence is logged at error level and the response carries

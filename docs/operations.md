@@ -229,8 +229,9 @@ and until it lands, the notes below are what you need to know.
 - **Set `KEEP_ALIVE_TIMEOUT_MS` above your proxy's idle timeout.** If the proxy reuses a socket the server
   just closed, clients get 502s that appear in no application log. AWS ALB idles at 60s; the default here is
   72s.
-- **Decide `TRUST_PROXY` deliberately.** Behind a balancer it must be `true` or all traffic shares one rate
-  limit bucket. Without a trusted proxy it must stay `false` or the limiter can be bypassed with a header.
+- **Decide `TRUST_PROXY` deliberately.** Behind a balancer it must list the balancer's addresses (for
+  example `10.0.0.0/8`, or `uniquelocal`) or all traffic shares one rate limit bucket. Without a proxy, leave
+  it empty. `true` is refused at boot: it trusts every hop, so the client's own header entry would win.
   See [rate limiting](rate-limiting.md#trust_proxy-the-one-setting-with-no-safe-default).
 - **Turn `API_DOCS_ENABLED` off** unless you mean to publish a complete route map.
 - **`enableShutdownHooks` is on**, so `SIGTERM` closes database pools rather than dropping them.

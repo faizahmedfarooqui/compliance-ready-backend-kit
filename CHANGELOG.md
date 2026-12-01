@@ -16,6 +16,14 @@ evidence for it. Nothing is listed here that cannot be checked that way.
 
 These change what a client or an operator observes. Read them before upgrading.
 
+- **`TRUST_PROXY` is a list of trusted proxy addresses, and `true` is refused at boot.** It was a boolean,
+  and `true` made Fastify trust every hop in `X-Forwarded-For`, so `request.ip` was the leftmost entry, the
+  one the client writes. That was spoofable not only with no proxy in front, as the docs warned, but also
+  behind a proxy that appends to the header, AWS ALB's default, which is the deployment `true` was meant
+  for. Any caller could choose its own rate-limit bucket, defeating the request limits and the login
+  throttle's address counter; the per-account counter was unaffected. Set it to your proxies' addresses or
+  CIDR blocks (`TRUST_PROXY=10.0.0.0/8`), or `uniquelocal` for every private range. `true`, `1` and other
+  hop counts now fail at boot with an explanation; empty and `false` still trust nothing.
 - **The login throttle fails closed when Redis is unreachable.** If either of its counters cannot be read,
   the attempt is refused with a 429 and `Retry-After: 1`, and recorded as `auth.login.throttled` with
   `reason: throttle_unavailable`. Logging in is unavailable for the length of a Redis outage; every other

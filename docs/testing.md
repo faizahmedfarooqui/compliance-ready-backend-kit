@@ -98,6 +98,7 @@ services/auth/src/common/problem-details.filter.spec.ts
 services/auth/src/common/validation-exception.factory.spec.ts
 services/auth/src/keys/key-registry.service.spec.ts
 services/auth/src/ratelimit/rate-limit.store.spec.ts
+services/auth/src/ratelimit/trust-proxy.spec.ts
 services/auth/src/rbac/permissions.guard.spec.ts
 services/auth/src/tenants/control-plane.guard.spec.ts
 ```
