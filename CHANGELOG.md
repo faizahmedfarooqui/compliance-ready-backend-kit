@@ -101,6 +101,17 @@ These change what a client or an operator observes. Read them before upgrading.
   coverage tooling). Patch and minor releases of NestJS (12.1.3), pg, dotenv, zod, @fastify/static, ESLint,
   Prettier and typescript-eslint, and new pins for the Node base image, setup-node, upload-artifact and
   CodeQL.
+- **2026-12-01 pass:** clears an advisory gate that had been red since 2026-10-26, on `cross-spawn` 7.1.2,
+  `vite` 8.4.0 and `effect` 3.22.5, all build and test tooling, the last two through new overrides. Takes
+  NestJS 12.6.3 rather than 12.2.0, because the fix for an adapter crash
+  ([GHSA-h94v-c5rc-3pxm](https://github.com/nestjs/nest/security/advisories/GHSA-h94v-c5rc-3pxm), high) is
+  in 12.5.0, and with it @fastify/middie 9.3.10 through a new override, fastify 5.12.8, find-my-way 9.10.2,
+  @fastify/static 10.1.12 and fast-uri 4.2.4 and 3.1.9. Those cover path-scoped middleware bypasses (one
+  critical), denial of service and disclosure advisories, none reachable as configured; SECURITY.md records
+  why for each. One edge response changes: a request target that does not start with `/` is now a 400, not
+  a 404. Also Prisma 7.10.1, @nestjs/swagger 12.1.3, vitest 4.1.12, minor releases of ESLint, Prettier,
+  typescript-eslint, jose, argon2 and dotenv, and new pins for pnpm/action-setup, dependency-review-action
+  and CodeQL.
 
 ### Build and CI
 

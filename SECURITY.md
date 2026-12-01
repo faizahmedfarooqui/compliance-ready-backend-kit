@@ -263,6 +263,86 @@ reachable here, since no schema in the kit uses `propertyNames` or `patternPrope
 headers are read by guards, not validated by a Fastify schema. Fastify is in the request path, so the
 `fastify@5` floor moved to 5.12.7 anyway, the version that resolved.
 
+The 2026-12-01 pass started from a gate that had been red for five weeks. Every scheduled run on `main`
+since 2026-10-26 failed `pnpm audit --audit-level=high`, on `vite` alone until `effect` joined it on
+2026-11-23, and `cross-spawn` appeared on 2026-12-01; every pull request whose checks ran in that window
+failed it too. That is the finding worth more than any single fix here: a gate that stays red for five
+weeks is no longer being read. The three advisories behind it are all in tooling.
+[GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m) (critical), command injection
+on Windows when `cross-spawn` below 7.1.0 spawns a batch file, reaches us only through ESLint, which
+declares `^7.0.6`, so a targeted lockfile update moved it to 7.1.2 with no override.
+[GHSA-587h-7wmj-h5pm](https://github.com/advisories/GHSA-587h-7wmj-h5pm) (high), in the `launch-editor`
+code inside `vite` 8.0.0 to 8.1.5, reaches us only through vitest, which resolves `vite` as a peer, and a
+peer did not move on a refresh; fixed with `vite@8: ^8.4.0`. **Revisit when** vitest declares a `vite`
+floor of 8.1.6 or later. [GHSA-7589-6fvf-x4pw](https://github.com/advisories/GHSA-7589-6fvf-x4pw) (high),
+a ReDoS in `effect`'s `Schema.TemplateLiteral` at or below 3.22.0, arrives the way `deepmerge-ts` did:
+`@prisma/config` 7.10.1, the current release, pins `effect` at exactly 3.20.0, and it runs only in Prisma's
+CLI over this repository's own configuration. Fixed with `effect@3: ^3.22.5`. **Revisit when**
+`@prisma/config` declares 3.22.1 or later. `cross-spawn` 7.1.x was two days old when it was taken, so its
+publisher was checked against 7.0.6 (the same maintainer), and none of the three new versions runs an
+install script.
+
+The gate fails only on high and critical, and it reads only the global database. Below that line, and in
+repository advisories, the sweep found more, and this time in the request path. `main` resolved:
+
+- `@fastify/middie` 9.3.5, the version NestJS 12.1.3's adapter pins, affected by four path-scoped
+  middleware bypasses:
+  [GHSA-gcf6-j9m3-p97x](https://github.com/fastify/middie/security/advisories/GHSA-gcf6-j9m3-p97x)
+  (critical), [GHSA-r5h5-r25j-5vhr](https://github.com/fastify/middie/security/advisories/GHSA-r5h5-r25j-5vhr)
+  and [GHSA-hfwp-44m5-9364](https://github.com/fastify/middie/security/advisories/GHSA-hfwp-44m5-9364)
+  (high), and [GHSA-56jq-34pf-p873](https://github.com/fastify/middie/security/advisories/GHSA-56jq-34pf-p873)
+  (moderate).
+- `@nestjs/platform-fastify` 12.1.3, affected by
+  [GHSA-h94v-c5rc-3pxm](https://github.com/nestjs/nest/security/advisories/GHSA-h94v-c5rc-3pxm) (high,
+  fixed in 12.5.0), a process crash through multipart fields parsed as JSON.
+- `fastify` 5.12.7, affected by
+  [GHSA-3qgw-9275-xf8w](https://github.com/fastify/fastify/security/advisories/GHSA-3qgw-9275-xf8w)
+  (moderate), a crash through `handlerTimeout` on streaming responses.
+- `@fastify/static` 10.1.6, affected by
+  [GHSA-p497-qc9q-9hgx](https://github.com/fastify/fastify-static/security/advisories/GHSA-p497-qc9q-9hgx)
+  and [GHSA-7533-p376-8gg5](https://github.com/fastify/fastify-static/security/advisories/GHSA-7533-p376-8gg5)
+  (both moderate), a route guard bypass and dotfiles disclosed through directory listing.
+- `find-my-way` 9.9.0, affected by
+  [GHSA-fcj7-c534-vj7f](https://github.com/delvedor/find-my-way/security/advisories/GHSA-fcj7-c534-vj7f)
+  (moderate), a ReDoS that `maxParamLength` does not bound in regex route parameters.
+- `fast-uri` 4.2.1 and 3.1.8, sitting at their override floors, affected by
+  [GHSA-wjr9-j795-jxcr](https://github.com/advisories/GHSA-wjr9-j795-jxcr) and
+  [GHSA-w74x-v6f9-j3xg](https://github.com/advisories/GHSA-w74x-v6f9-j3xg) (moderate) and
+  [GHSA-xhq7-xmqj-769h](https://github.com/advisories/GHSA-xhq7-xmqj-769h) and
+  [GHSA-333x-w4r6-6crp](https://github.com/advisories/GHSA-333x-w4r6-6crp) (low).
+
+**None is reachable here as configured**, checked against the code rather than assumed. The service
+applies no middleware at all, since authentication and authorization are guards; registers no multipart
+parser; sets no `handlerTimeout` and returns no streams; declares no regex route parameters and no Fastify
+route schema (validation is class-validator DTOs through Nest's pipe, and the `schema` objects under
+`src/docs` are OpenAPI documentation); and `@fastify/static` serves only the public `swagger-ui-dist`
+assets for `@nestjs/swagger`, with no directory listing and no route guard. All taken anyway, on the same
+reasoning as `mysql2`.
+
+**This took NestJS to 12.6.3, not the 12.2.0 that Dependabot's #82 proposed**, because the crash fix is in
+12.5.0. The `@nestjs/common`, `@nestjs/core` and `@nestjs/platform-fastify` floors are `^12.6.3`, so a
+lockfile rewrite cannot slide back into the affected range. Its adapter pins `fastify` 5.12.8, `find-my-way`
+9.10.2 and `@fastify/middie` 9.3.9. The first two are now their overrides' floors, so neither override holds
+the adapter back; `find-my-way@9` at `^9.9.0` had been holding it at 9.9.0, the shape `js-yaml` had in the
+2026-09-30 pass. The third is inside
+[GHSA-4c7f-6888-3vrh](https://github.com/fastify/middie/security/advisories/GHSA-4c7f-6888-3vrh) (high,
+`>=9.3.6 <9.3.10`), another mount-path bypass, so `@fastify/middie@9` gets a new override, and it is a tilde,
+`~9.3.10`, not a caret: a caret resolves 9.4.0, which changes what `use()` does with its arguments, and the
+adapter is tested against 9.3. **Revisit when** `@nestjs/platform-fastify` pins 9.3.10 or later, and delete
+it then. The `fast-uri` floors are 4.2.4 and 3.1.9, `services/auth` floors `@fastify/static` at 10.1.12,
+and vitest and its coverage plugin are at 4.1.12, which clears
+[GHSA-qxg6-89mg-rqv8](https://github.com/advisories/GHSA-qxg6-89mg-rqv8) and
+[GHSA-xp26-3454-mjgp](https://github.com/advisories/GHSA-xp26-3454-mjgp) (moderate, test tooling).
+
+The release notes of NestJS 12.2 to 12.6 and `@nestjs/swagger` 12.1 were read before taking them. The
+changes that could reach the kit do not: the exception factory never reads a validation error's `target`,
+no DTO uses Swagger's `PartialType` or the other mapped types, and nothing asserts the 404 that a request
+target not starting with `/` used to get (it is now a 400). Verified by resolution (one version of each
+package above, one per major for `fast-uri`), `pnpm audit` reporting no known vulnerabilities at any
+severity with `ignoreGhsas` empty, Prisma generating both clients under `effect` 3.22.5, and `pnpm build`,
+`typecheck`, `lint`, `format:check`, `test:coverage` and `verify:coverage` passing. The smoke suite, the
+slowloris probe and the audit probes run in CI against real Postgres and Redis.
+
 ### Install scripts are denied by default
 
 `pnpm-workspace.yaml` carries an `allowBuilds` map, and anything absent from it is denied.
@@ -296,8 +376,8 @@ which is a small instance of the skew that keeps `@types/node` majors pinned. Th
 both to one version.
 
 **Nest's pin moves, so the gap changes rather than closes.** 11.1.28 pinned `5.10.0`, which is what
-made the original skew glaring; 11.2.1 pinned `5.11.3`, 12.0.1 pinned `5.12.1`, and 12.1.1 pins
-`5.12.5`, which as of 2026-09-30 is exactly the override's floor, so for the moment the override
+made the original skew glaring; 11.2.1 pinned `5.11.3`, 12.0.1 pinned `5.12.1`, and 12.1.1 pinned
+`5.12.5`. 12.6.3 pins `5.12.8`, which as of 2026-12-01 is exactly the override's floor, so for the moment the override
 neither holds Fastify back nor pushes it forward. Do not assume the two are still far apart, and
 do not assume they have converged either: check, because the answer decides whether the override is
 holding Fastify back or pushing it forward.
@@ -352,7 +432,7 @@ is now part of every pass.
 
 **Verified by resolution**, the way the `find-my-way` override was: `pnpm why fastify -r` reports
 one version of `fastify` for both `services/auth` and `@nestjs/platform-fastify`. That version was
-5.12.1 when this entry was written and is **5.12.5** as of 2026-09-30; re-run the commands below
+5.12.1 when this entry was written and is **5.12.8** as of 2026-12-01; re-run the commands below
 rather than trusting this sentence, which is exactly the kind of claim that goes stale. Whenever the
 floor is ahead of Nest's pin, the cost, said plainly, is that the adapter runs against a Fastify version
 its own maintainers did not pin, which is why the end-to-end smoke test matters more than usual
